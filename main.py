@@ -35,18 +35,48 @@ def check_one_liner(line):
     compile(line, "<entry>", "exec")  # must be valid Python as written
 
 
-def prove_quine(line):
-    """Run the line in a sandbox and demand it reproduce itself exactly."""
+def run_line(line):
+    """Execute the line in a bare namespace and return what it printed."""
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         exec(compile(line, "<entry>", "exec"), {})
-    if buffer.getvalue() != line:
+    return buffer.getvalue()
+
+
+def prove_quine(line):
+    """Run the line in a sandbox and demand it reproduce itself exactly.
+
+    Two independent checks, so a near-miss cannot slip through: the
+    output must be byte-identical to the line, and it must also be
+    exactly the same length (a trailing newline or a dropped character
+    would break the length even if a loose comparison ever forgave it).
+    """
+    output = run_line(line)
+    if len(output) != len(line):
+        raise ValueError(
+            "one-liner printed %d chars but is %d chars long"
+            % (len(output), len(line))
+        )
+    if output != line:
         raise ValueError("one-liner does not print itself byte-for-byte")
 
 
-def main():
-    check_one_liner(ONE_LINER)
-    prove_quine(ONE_LINER)
+def main(argv=None):
+    """Validate + prove the quine, then write it (unless --check).
+
+    Returns 0 on success and 1 on a validation failure, so callers and
+    CI can rely on the exit code instead of parsing stdout.
+    """
+    check_only = argv is not None and "--check" in argv
+    try:
+        check_one_liner(ONE_LINER)
+        prove_quine(ONE_LINER)
+    except ValueError as exc:
+        print("check failed: %s" % exc, file=sys.stderr)
+        return 1
+    if check_only:
+        print("check passed: %d-char one-line quine, nothing written" % len(ONE_LINER))
+        return 0
     out_dir = os.environ.get("OUTPUT_DIR") or "/output"
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
@@ -57,4 +87,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
